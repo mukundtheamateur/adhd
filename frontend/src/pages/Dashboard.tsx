@@ -86,23 +86,39 @@ export function Dashboard({ user }: Props) {
   const [reflectionNotes, setReflectionNotes] = useState("");
   const [topics, setTopics] = useState<TopicNode[]>([]);
   const [topicsError, setTopicsError] = useState<string | null>(null);
+  const [planItems, setPlanItems] = useState<
+    {
+      id: string;
+      questId: string;
+      questTitle: string;
+      goalTitle: string;
+      plannedStartAt: string | null;
+      plannedEndAt: string | null;
+      status: "PLANNED" | "DONE" | "SKIPPED";
+      estimatedMinutes: number | null;
+      baseXp: number | null;
+    }[]
+  >([]);
 
   useEffect(() => {
     async function fetchData() {
       try {
-        const [goalsRes, questsRes, sesRes, refRes, topicsRes] = await Promise.all([
+        const [goalsRes, questsRes, sesRes, refRes, topicsRes, planRes] =
+          await Promise.all([
           api.get("/goals"),
           api.get("/quests"),
           api.get("/sessions/stats/me"),
           api.get("/reflections/stats/me"),
-          api.get("/content/topics/tree")
-        ]);
+            api.get("/content/topics/tree"),
+            api.get("/plan/today")
+          ]);
         setGoals(goalsRes.data);
         setQuests(questsRes.data);
         setSessionStats(sesRes.data);
         setReflectionStats(refRes.data);
         setTopics(topicsRes.data);
         setTopicsError(null);
+        setPlanItems(planRes.data);
       } finally {
         setLoading(false);
       }
@@ -269,6 +285,45 @@ export function Dashboard({ user }: Props) {
         )}
       </div>
     );
+  }
+
+  async function handlePlanStatusChange(
+    itemId: string,
+    status: "PLANNED" | "DONE" | "SKIPPED"
+  ) {
+    try {
+      const res = await api.patch(`/plan/items/${itemId}`, { status });
+      setPlanItems((prev) =>
+        prev.map((i) =>
+          i.id === itemId
+            ? {
+                ...i,
+                status: res.data.status
+              }
+            : i
+        )
+      );
+    } catch {
+      setSaveError("Could not update today plan item. Please try again.");
+    }
+  }
+
+  async function handleDownloadCalendar() {
+    setSaveError(null);
+    try {
+      const res = await api.get("/calendar/ics", { responseType: "blob" });
+      const blob = new Blob([res.data], { type: "text/calendar" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "adhd-plan.ics";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setSaveError("Could not download calendar file. Please try again.");
+    }
   }
 
   return (
@@ -465,6 +520,86 @@ export function Dashboard({ user }: Props) {
                 </div>
               )}
             </div>
+          </section>
+
+          <section className="mt-4 bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-medium text-slate-100">
+                  Today&apos;s assisted plan
+                </h2>
+                <p className="text-xs text-slate-400">
+                  We pick up to three quests so you don&apos;t have to decide
+                  everything from scratch.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadCalendar}
+                className="text-[11px] rounded-md border border-slate-700 px-2 py-1 text-slate-200 hover:border-sky-500 hover:text-sky-300 transition-colors"
+              >
+                Download calendar file
+              </button>
+            </div>
+            {planItems.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No plan for today yet. Add at least one quest and refresh, or
+                we&apos;ll generate one automatically next time.
+              </p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {planItems.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-start justify-between gap-3 rounded-md border border-slate-800 bg-slate-950/40 px-3 py-2"
+                  >
+                    <div>
+                      <div className="font-medium text-slate-100">
+                        {item.questTitle}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Goal: {item.goalTitle}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {item.plannedStartAt
+                          ? new Date(item.plannedStartAt).toLocaleTimeString(
+                              [],
+                              { hour: "2-digit", minute: "2-digit" }
+                            )
+                          : "Any time today"}
+                        {item.estimatedMinutes
+                          ? ` • ${item.estimatedMinutes} min`
+                          : ""}
+                        {item.baseXp ? ` • XP ${item.baseXp}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-200">
+                        {item.status.toLowerCase()}
+                      </span>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePlanStatusChange(item.id, "DONE")}
+                          className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors"
+                        >
+                          Done
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePlanStatusChange(item.id, "SKIPPED")
+                          }
+                          className="text-[10px] px-2 py-0.5 rounded-md bg-slate-700 text-slate-50 hover:bg-slate-600 transition-colors"
+                        >
+                          Skip
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section className="grid md:grid-cols-2 gap-4">

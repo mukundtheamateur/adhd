@@ -100,6 +100,47 @@ export function Dashboard({ user }: Props) {
     }[]
   >([]);
 
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [totalSeconds, setTotalSeconds] = useState<number | null>(null);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  const avgMood = reflectionStats?.averageMoodLast30Days ?? null;
+  const moodEmoji =
+    avgMood == null
+      ? "🙂"
+      : avgMood >= 4.5
+      ? "🤩"
+      : avgMood >= 3.5
+      ? "😊"
+      : avgMood >= 2.5
+      ? "😐"
+      : avgMood >= 1.5
+      ? "😔"
+      : "😣";
+
+  const formattedTimer =
+    remainingSeconds != null
+      ? `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(
+          remainingSeconds % 60
+        ).padStart(2, "0")}`
+      : "--:--";
+
+  useEffect(() => {
+    if (!activeSession || remainingSeconds === null || !timerRunning) {
+      return;
+    }
+    if (remainingSeconds <= 0) {
+      setTimerRunning(false);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setRemainingSeconds((prev) =>
+        prev == null ? prev : Math.max(prev - 1, 0)
+      );
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [activeSession, remainingSeconds, timerRunning]);
+
   useEffect(() => {
     async function fetchData() {
       try {
@@ -177,9 +218,17 @@ export function Dashboard({ user }: Props) {
   async function handleStartSession(questId: string) {
     setSaveError(null);
     try {
+      const quest = quests.find((q) => q.id === questId);
+      const minutes =
+        sessionMinutes && Number(sessionMinutes) > 0
+          ? Number(sessionMinutes)
+          : quest?.estimatedMinutes && quest.estimatedMinutes > 0
+          ? quest.estimatedMinutes
+          : 25;
+
       const res = await api.post("/sessions/start", {
         questId,
-        plannedMinutes: sessionMinutes ? Number(sessionMinutes) : undefined
+        plannedMinutes: minutes
       });
       setActiveSession({
         id: res.data.id,
@@ -187,6 +236,9 @@ export function Dashboard({ user }: Props) {
         startedAt: res.data.startedAt,
         plannedMinutes: res.data.plannedMinutes ?? null
       });
+      setTotalSeconds(minutes * 60);
+      setRemainingSeconds(minutes * 60);
+      setTimerRunning(true);
     } catch {
       setSaveError("Could not start session. Please try again.");
     }
@@ -226,6 +278,9 @@ export function Dashboard({ user }: Props) {
       setMoodScore("");
       setFocusScore("");
       setReflectionNotes("");
+      setTimerRunning(false);
+      setRemainingSeconds(null);
+      setTotalSeconds(null);
 
       // Also refresh quests in case status or XP changes later
       setQuests((prev) =>
@@ -399,9 +454,14 @@ export function Dashboard({ user }: Props) {
               )}
             </div>
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs space-y-3">
-              <h2 className="text-sm font-medium text-slate-100 mb-1">
-                Consistency (forgiving)
-              </h2>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-sm font-medium text-slate-100 mb-1">
+                  Consistency (forgiving)
+                </h2>
+                <div className="mood-emoji" aria-label="recent mood">
+                  {moodEmoji}
+                </div>
+              </div>
               {sessionStats && (
                 <div className="space-y-1">
                   <p className="text-slate-300">
@@ -427,24 +487,24 @@ export function Dashboard({ user }: Props) {
               )}
               {reflectionStats && (
                 <div className="pt-2 border-t border-slate-800 space-y-1">
-                  <p className="text-slate-300">
-                    Avg mood last 30d:{" "}
+                  <p className="text-slate-300 flex items-center justify-between">
+                    <span>Avg mood last 30d:</span>
                     <span className="font-semibold">
                       {reflectionStats.averageMoodLast30Days
                         ? reflectionStats.averageMoodLast30Days.toFixed(1)
                         : "–"}
                     </span>
                   </p>
-                  <p className="text-slate-300">
-                    Avg focus last 30d:{" "}
+                  <p className="text-slate-300 flex items-center justify-between">
+                    <span>Avg focus last 30d:</span>
                     <span className="font-semibold">
                       {reflectionStats.averageFocusLast30Days
                         ? reflectionStats.averageFocusLast30Days.toFixed(1)
                         : "–"}
                     </span>
                   </p>
-                  <p className="text-slate-400">
-                    Reflections:{" "}
+                  <p className="text-slate-400 flex items-center justify-between">
+                    <span>Reflections logged:</span>
                     <span className="font-semibold">
                       {reflectionStats.reflectionCountLast30Days}
                     </span>
@@ -452,13 +512,25 @@ export function Dashboard({ user }: Props) {
                 </div>
               )}
               {activeSession && (
-                <div className="mt-3 border border-slate-800 rounded-md p-3 space-y-2 bg-slate-950/70">
-                  <h3 className="text-xs font-semibold text-slate-100">
-                    Current session
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Be kind to yourself. Even a partial attempt counts.
-                  </p>
+                <div className="mt-3 border border-emerald-500/40 rounded-xl p-3 space-y-2 bg-gradient-to-br from-emerald-500/10 via-sky-500/5 to-violet-500/10 shadow-[0_0_25px_rgba(56,189,248,0.4)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-semibold text-slate-100">
+                        Current focus session
+                      </h3>
+                      <p className="text-[11px] text-slate-300">
+                        Be kind to yourself. Even a partial attempt counts.
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-center justify-center w-24 h-24 rounded-full border border-emerald-400/60 bg-slate-950/60 shadow-[0_0_30px_rgba(52,211,153,0.45)]">
+                      <span className="text-[0.6rem] uppercase tracking-wide text-slate-400">
+                        Focus
+                      </span>
+                      <span className="text-xl font-semibold text-emerald-300 tabular-nums">
+                        {formattedTimer}
+                      </span>
+                    </div>
+                  </div>
                   <input
                     type="number"
                     min={5}

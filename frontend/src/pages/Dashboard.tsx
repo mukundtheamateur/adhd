@@ -39,6 +39,22 @@ type ReflectionStats = {
   reflectionCountLast30Days: number;
 };
 
+type ActiveSession = {
+  id: string;
+  questId: string;
+  startedAt: string;
+  plannedMinutes: number | null;
+};
+
+type TopicNode = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  difficulty: number | null;
+  children: TopicNode[];
+};
+
 type Props = {
   user: User;
 };
@@ -49,20 +65,44 @@ export function Dashboard({ user }: Props) {
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [reflectionStats, setReflectionStats] = useState<ReflectionStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [creatingGoal, setCreatingGoal] = useState(false);
+  const [creatingQuest, setCreatingQuest] = useState(false);
+  const [goalTitle, setGoalTitle] = useState("");
+  const [goalCategory, setGoalCategory] = useState("BACKEND");
+  const [goalDescription, setGoalDescription] = useState("");
+  const [questGoalId, setQuestGoalId] = useState<string>("");
+  const [questTitle, setQuestTitle] = useState("");
+  const [questDescription, setQuestDescription] = useState("");
+  const [questMinutes, setQuestMinutes] = useState("");
+  const [questDifficulty, setQuestDifficulty] = useState("");
+  const [questBaseXp, setQuestBaseXp] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [activeSession, setActiveSession] = useState<ActiveSession | null>(
+    null
+  );
+  const [sessionMinutes, setSessionMinutes] = useState("");
+  const [moodScore, setMoodScore] = useState("");
+  const [focusScore, setFocusScore] = useState("");
+  const [reflectionNotes, setReflectionNotes] = useState("");
+  const [topics, setTopics] = useState<TopicNode[]>([]);
+  const [topicsError, setTopicsError] = useState<string | null>(null);
 
   useEffect(() => {
     async function fetchData() {
       try {
-        const [goalsRes, questsRes, sesRes, refRes] = await Promise.all([
+        const [goalsRes, questsRes, sesRes, refRes, topicsRes] = await Promise.all([
           api.get("/goals"),
           api.get("/quests"),
           api.get("/sessions/stats/me"),
-          api.get("/reflections/stats/me")
+          api.get("/reflections/stats/me"),
+          api.get("/content/topics/tree")
         ]);
         setGoals(goalsRes.data);
         setQuests(questsRes.data);
         setSessionStats(sesRes.data);
         setReflectionStats(refRes.data);
+        setTopics(topicsRes.data);
+        setTopicsError(null);
       } finally {
         setLoading(false);
       }
@@ -71,6 +111,165 @@ export function Dashboard({ user }: Props) {
   }, []);
 
   const todayQuests = quests.slice(0, 3);
+
+  async function handleCreateGoal() {
+    setSaveError(null);
+    try {
+      const res = await api.post("/goals", {
+        title: goalTitle,
+        description: goalDescription || null,
+        category: goalCategory
+      });
+      setGoals((prev) => [...prev, res.data]);
+      setGoalTitle("");
+      setGoalDescription("");
+      setGoalCategory("BACKEND");
+      setCreatingGoal(false);
+    } catch (e) {
+      setSaveError("Could not create goal. Please try again.");
+    }
+  }
+
+  async function handleCreateQuest() {
+    setSaveError(null);
+    if (!questGoalId) {
+      setSaveError("Pick a goal for this quest.");
+      return;
+    }
+    try {
+      const res = await api.post("/quests", {
+        goalId: questGoalId,
+        title: questTitle,
+        description: questDescription || null,
+        estimatedMinutes: questMinutes ? Number(questMinutes) : null,
+        difficulty: questDifficulty ? Number(questDifficulty) : null,
+        baseXp: questBaseXp ? Number(questBaseXp) : null
+      });
+      setQuests((prev) => [...prev, res.data]);
+      setQuestTitle("");
+      setQuestDescription("");
+      setQuestMinutes("");
+      setQuestDifficulty("");
+      setQuestBaseXp("");
+      setQuestGoalId("");
+      setCreatingQuest(false);
+    } catch (e) {
+      setSaveError("Could not create quest. Please try again.");
+    }
+  }
+
+  async function handleStartSession(questId: string) {
+    setSaveError(null);
+    try {
+      const res = await api.post("/sessions/start", {
+        questId,
+        plannedMinutes: sessionMinutes ? Number(sessionMinutes) : undefined
+      });
+      setActiveSession({
+        id: res.data.id,
+        questId: res.data.questId,
+        startedAt: res.data.startedAt,
+        plannedMinutes: res.data.plannedMinutes ?? null
+      });
+    } catch {
+      setSaveError("Could not start session. Please try again.");
+    }
+  }
+
+  async function handleCompleteSession(outcome: "COMPLETED" | "PARTIAL" | "INTERRUPTED") {
+    if (!activeSession) return;
+    setSaveError(null);
+    try {
+      const completeRes = await api.post(
+        `/sessions/${activeSession.id}/complete`,
+        {
+          outcome,
+          actualMinutes: sessionMinutes ? Number(sessionMinutes) : undefined
+        }
+      );
+
+      // Optional reflection in the same flow if user filled anything
+      if (moodScore || focusScore || reflectionNotes.trim()) {
+        await api.post(`/reflections/sessions/${activeSession.id}`, {
+          moodScore: moodScore ? Number(moodScore) : undefined,
+          focusScore: focusScore ? Number(focusScore) : undefined,
+          notes: reflectionNotes || undefined
+        });
+      }
+
+      // Refresh stats after session completion
+      const [sesRes, refRes] = await Promise.all([
+        api.get("/sessions/stats/me"),
+        api.get("/reflections/stats/me")
+      ]);
+      setSessionStats(sesRes.data);
+      setReflectionStats(refRes.data);
+
+      setActiveSession(null);
+      setSessionMinutes("");
+      setMoodScore("");
+      setFocusScore("");
+      setReflectionNotes("");
+
+      // Also refresh quests in case status or XP changes later
+      setQuests((prev) =>
+        prev.map((q) =>
+          q.id === completeRes.data.questId ? { ...q, status: completeRes.data.outcome === "COMPLETED" ? "COMPLETED" : q.status } : q
+        )
+      );
+    } catch {
+      setSaveError("Could not finish session. Please try again.");
+    }
+  }
+
+  async function handleCreateQuestFromTopic(topic: TopicNode) {
+    setSaveError(null);
+    if (!questGoalId) {
+      setSaveError("Pick a goal in the quest section before using the learning map.");
+      return;
+    }
+    try {
+      const res = await api.post("/quests", {
+        goalId: questGoalId,
+        title: topic.title,
+        description: topic.description || `Learn: ${topic.slug}`,
+        estimatedMinutes: 30,
+        difficulty: topic.difficulty ?? 2,
+        baseXp: 15
+      });
+      setQuests((prev) => [...prev, res.data]);
+    } catch {
+      setSaveError("Could not create quest from topic. Please try again.");
+    }
+  }
+
+  function renderTopicNode(node: TopicNode, depth = 0): JSX.Element {
+    return (
+      <div key={node.id} className="mb-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="text-[11px] text-slate-200" style={{ paddingLeft: depth * 10 }}>
+            <span className="font-semibold">{node.title}</span>
+            {node.difficulty != null && (
+              <span className="ml-1 text-slate-500">· diff {node.difficulty}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => handleCreateQuestFromTopic(node)}
+            disabled={!questGoalId}
+            className="text-[10px] px-2 py-0.5 rounded-md border border-sky-500 text-sky-300 hover:bg-sky-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Add quest
+          </button>
+        </div>
+        {node.children && node.children.length > 0 && (
+          <div className="mt-0.5">
+            {node.children.map((child) => renderTopicNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
@@ -122,9 +321,23 @@ export function Dashboard({ user }: Props) {
                           XP {q.baseXp}
                         </div>
                       </div>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-200">
-                        {q.status.toLowerCase()}
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-200">
+                          {q.status.toLowerCase()}
+                        </span>
+                        <button
+                          type="button"
+                          className="text-[11px] px-2 py-0.5 rounded-md border border-emerald-500 text-emerald-300 hover:bg-emerald-500/10 transition-colors"
+                          onClick={() => handleStartSession(q.id)}
+                          disabled={
+                            !!activeSession && activeSession.questId !== q.id
+                          }
+                        >
+                          {activeSession?.questId === q.id
+                            ? "Session running"
+                            : "Start focus session"}
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -183,6 +396,74 @@ export function Dashboard({ user }: Props) {
                   </p>
                 </div>
               )}
+              {activeSession && (
+                <div className="mt-3 border border-slate-800 rounded-md p-3 space-y-2 bg-slate-950/70">
+                  <h3 className="text-xs font-semibold text-slate-100">
+                    Current session
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Be kind to yourself. Even a partial attempt counts.
+                  </p>
+                  <input
+                    type="number"
+                    min={5}
+                    placeholder="Minutes you aimed for / actually spent"
+                    value={sessionMinutes}
+                    onChange={(e) => setSessionMinutes(e.target.value)}
+                    className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      placeholder="Mood 1–5"
+                      value={moodScore}
+                      onChange={(e) => setMoodScore(e.target.value)}
+                      className="w-1/3 rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      placeholder="Focus 1–5"
+                      value={focusScore}
+                      onChange={(e) => setFocusScore(e.target.value)}
+                      className="w-1/3 rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                  </div>
+                  <textarea
+                    placeholder="Optional notes (what helped / what got in the way)"
+                    value={reflectionNotes}
+                    onChange={(e) => setReflectionNotes(e.target.value)}
+                    className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    rows={2}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteSession("COMPLETED")}
+                      className="flex-1 rounded-md bg-emerald-500 text-slate-950 text-[11px] font-medium py-1.5 hover:bg-emerald-400 transition-colors"
+                    >
+                      Mark as completed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteSession("PARTIAL")}
+                      className="flex-1 rounded-md bg-sky-500 text-slate-950 text-[11px] font-medium py-1.5 hover:bg-sky-400 transition-colors"
+                    >
+                      Mark as partial
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteSession("INTERRUPTED")}
+                      className="flex-1 rounded-md bg-slate-700 text-slate-50 text-[11px] font-medium py-1.5 hover:bg-slate-600 transition-colors"
+                    >
+                      Got interrupted
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 
@@ -191,37 +472,168 @@ export function Dashboard({ user }: Props) {
               <h2 className="text-sm font-medium text-slate-100 mb-2">
                 Your goals
               </h2>
-              {goals.length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  No goals yet. In the next iteration we can add a UI to create
-                  them here, for now you can hit the API or use Postman.
-                </p>
-              ) : (
-                <ul className="space-y-1">
-                  {goals.map((g) => (
-                    <li key={g.id} className="flex justify-between text-xs">
-                      <span className="text-slate-200">{g.title}</span>
-                      <span className="text-slate-500">
-                        {g.category.toLowerCase()}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <div className="space-y-3">
+                {goals.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No goals yet. Start with one small, kind intention.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {goals.map((g) => (
+                      <li key={g.id} className="flex justify-between text-xs">
+                        <span className="text-slate-200">{g.title}</span>
+                        <span className="text-slate-500">
+                          {g.category.toLowerCase()}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setCreatingGoal((v) => !v)}
+                  className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-[11px] text-slate-100 hover:border-sky-500 hover:text-sky-300 transition-colors"
+                >
+                  {creatingGoal ? "Cancel" : "Add a tiny goal"}
+                </button>
+
+                {creatingGoal && (
+                  <div className="mt-2 space-y-2 border border-slate-800 rounded-md p-2 bg-slate-950/60">
+                    <input
+                      type="text"
+                      placeholder="Goal title (e.g. Finish Spring Boot basics)"
+                      value={goalTitle}
+                      onChange={(e) => setGoalTitle(e.target.value)}
+                      className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                    <textarea
+                      placeholder="Optional description"
+                      value={goalDescription}
+                      onChange={(e) => setGoalDescription(e.target.value)}
+                      className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      rows={2}
+                    />
+                    <select
+                      value={goalCategory}
+                      onChange={(e) => setGoalCategory(e.target.value)}
+                      className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    >
+                      <option value="BACKEND">Backend</option>
+                      <option value="DSA">DSA</option>
+                      <option value="LIFE">Life admin</option>
+                      <option value="SELF_CARE">Self-care</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleCreateGoal}
+                      disabled={!goalTitle.trim()}
+                      className="w-full rounded-md bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 text-xs font-medium py-1.5 hover:bg-sky-400 transition-colors"
+                    >
+                      Save goal
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm">
               <h2 className="text-sm font-medium text-slate-100 mb-2">
-                Backend learning map (preview)
+                Quick quest creator
               </h2>
-              <p className="text-xs text-slate-400 mb-2">
-                The backend topics you seeded (HTTP, Spring Boot, JPA, etc.)
-                are available via the API. Next we can show them here as a
-                clickable learning path.
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Endpoint: <code className="text-sky-300">GET /api/content/topics/tree</code>
-              </p>
+              <div className="space-y-2 text-xs">
+                <p className="text-slate-400">
+                  Turn a goal into one tiny quest you can attempt today.
+                </p>
+                <select
+                  value={questGoalId}
+                  onChange={(e) => setQuestGoalId(e.target.value)}
+                  className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                >
+                  <option value="">Pick a goal</option>
+                  {goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  placeholder="Quest title (e.g. Watch REST controller video)"
+                  value={questTitle}
+                  onChange={(e) => setQuestTitle(e.target.value)}
+                  className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                />
+                <textarea
+                  placeholder="Optional details or link"
+                  value={questDescription}
+                  onChange={(e) => setQuestDescription(e.target.value)}
+                  className="w-full rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  rows={2}
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={5}
+                    placeholder="Minutes"
+                    value={questMinutes}
+                    onChange={(e) => setQuestMinutes(e.target.value)}
+                    className="w-1/3 rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    placeholder="Difficulty 1–5"
+                    value={questDifficulty}
+                    onChange={(e) => setQuestDifficulty(e.target.value)}
+                    className="w-1/3 rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="XP"
+                    value={questBaseXp}
+                    onChange={(e) => setQuestBaseXp(e.target.value)}
+                    className="w-1/3 rounded-md bg-slate-950 border border-slate-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
+                {saveError && (
+                  <div className="text-[11px] text-red-400 bg-red-950/40 border border-red-800 rounded px-2 py-1">
+                    {saveError}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCreateQuest}
+                  disabled={!questTitle.trim() || !questGoalId}
+                  className="w-full rounded-md bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 text-xs font-medium py-1.5 hover:bg-emerald-400 transition-colors"
+                >
+                  Save quest
+                </button>
+              </div>
             </div>
+          </section>
+
+          <section className="mt-4 bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm">
+            <h2 className="text-sm font-medium text-slate-100 mb-2">
+              Backend learning map
+            </h2>
+            <p className="text-xs text-slate-400 mb-2">
+              These topics mirror a real backend learning journey. Pick a goal above, then
+              tap &quot;Add quest&quot; next to a topic to drop a tiny step into your queue.
+            </p>
+            {topicsError && (
+              <p className="text-[11px] text-red-400 mb-2">
+                Could not load topics. You can still create quests manually.
+              </p>
+            )}
+            {topics.length === 0 ? (
+              <p className="text-xs text-slate-500">Loading topics or none configured yet.</p>
+            ) : (
+              <div className="max-h-64 overflow-y-auto pr-1">
+                {topics.map((t) => renderTopicNode(t))}
+              </div>
+            )}
           </section>
         </>
       )}

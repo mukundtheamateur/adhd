@@ -20,6 +20,7 @@ export function LoginPage({ onLoggedIn }: Props) {
     try {
       const res = await api.post("/auth/login", { email, password });
       localStorage.setItem("adhd_token", res.data.token);
+      localStorage.setItem("adhd_user", JSON.stringify(res.data.user));
       onLoggedIn(res.data.user);
       navigate("/");
     } catch (err) {

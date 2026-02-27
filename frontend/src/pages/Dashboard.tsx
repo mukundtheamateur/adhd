@@ -99,6 +99,9 @@ export function Dashboard({ user }: Props) {
       baseXp: number | null;
     }[]
   >([]);
+  const [activityEvents, setActivityEvents] = useState<
+    { id: string; occurredAt: string; appName?: string; windowTitle?: string; eventType: string }[]
+  >([]);
 
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [totalSeconds, setTotalSeconds] = useState<number | null>(null);
@@ -144,14 +147,15 @@ export function Dashboard({ user }: Props) {
   useEffect(() => {
     async function fetchData() {
       try {
-        const [goalsRes, questsRes, sesRes, refRes, topicsRes, planRes] =
+        const [goalsRes, questsRes, sesRes, refRes, topicsRes, planRes, activityRes] =
           await Promise.all([
           api.get("/goals"),
           api.get("/quests"),
           api.get("/sessions/stats/me"),
           api.get("/reflections/stats/me"),
             api.get("/content/topics/tree"),
-            api.get("/plan/today")
+            api.get("/plan/today"),
+            api.get("/analytics/activity").catch(() => ({ data: [] }))
           ]);
         setGoals(goalsRes.data);
         setQuests(questsRes.data);
@@ -160,6 +164,7 @@ export function Dashboard({ user }: Props) {
         setTopics(topicsRes.data);
         setTopicsError(null);
         setPlanItems(planRes.data);
+        setActivityEvents(activityRes?.data ?? []);
       } finally {
         setLoading(false);
       }
@@ -383,15 +388,13 @@ export function Dashboard({ user }: Props) {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-50">
-            Hey {user.name || "friend"},
-          </h1>
-          <p className="text-xs text-slate-400">
-            This is your small corner to move 1–2 steps today. Not everything.
-          </p>
-        </div>
+      <header>
+        <h1 className="text-xl font-semibold text-slate-50">
+          Hey {user.name || "friend"},
+        </h1>
+        <p className="text-xs text-slate-400">
+          This is your small corner to move 1–2 steps today. Not everything.
+        </p>
       </header>
 
       {loading ? (
@@ -592,6 +595,46 @@ export function Dashboard({ user }: Props) {
                 </div>
               )}
             </div>
+          </section>
+
+          <section className="mt-4 bg-slate-900 border border-slate-800 rounded-xl p-4">
+            <h2 className="text-sm font-medium text-slate-100 mb-2">
+              Desktop activity
+            </h2>
+            <p className="text-xs text-slate-400 mb-3">
+              Recent events from your linked desktop agent (last 100).
+            </p>
+            {activityEvents.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No activity yet. Link the desktop agent and keep it running to
+                see events here.
+              </p>
+            ) : (
+              <ul className="space-y-1 text-xs max-h-64 overflow-y-auto">
+                {activityEvents.map((e) => (
+                  <li
+                    key={e.id}
+                    className="flex items-center gap-2 rounded-md border border-slate-800 bg-slate-950/40 px-2 py-1.5"
+                  >
+                    <span className="text-slate-500 shrink-0 w-14">
+                      {new Date(e.occurredAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit"
+                      })}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
+                      {e.eventType}
+                    </span>
+                    {(e.appName || e.windowTitle) && (
+                      <span className="text-slate-400 truncate">
+                        {[e.appName, e.windowTitle].filter(Boolean).join(" — ")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section className="mt-4 bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm space-y-2">

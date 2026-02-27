@@ -1,9 +1,11 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useEffect, useState } from "react";
 import api from "./api";
+import { AppLayout } from "./components/AppLayout";
 import { Dashboard } from "./pages/Dashboard";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { AgentLinkPage } from "./pages/AgentLinkPage";
 
 type User = {
   id: string;
@@ -17,21 +19,37 @@ export default function App() {
 
   useEffect(() => {
     const token = localStorage.getItem("adhd_token");
+    const stored = localStorage.getItem("adhd_user");
     if (!token) {
       setChecking(false);
       return;
     }
+    // Restore user from storage so we don't redirect to login while /me is in flight or on network errors
+    if (stored) {
+      try {
+        setUser(JSON.parse(stored));
+      } catch {
+        localStorage.removeItem("adhd_user");
+      }
+    }
     api
       .get("/me")
       .then((res) => {
-        setUser({
+        const u = {
           id: res.data.id,
           email: res.data.email,
           name: res.data.name
-        });
+        };
+        setUser(u);
+        localStorage.setItem("adhd_user", JSON.stringify(u));
       })
-      .catch(() => {
-        localStorage.removeItem("adhd_token");
+      .catch((err: any) => {
+        const status = err?.response?.status;
+        if (status === 401) {
+          localStorage.removeItem("adhd_token");
+          localStorage.removeItem("adhd_user");
+          setUser(null);
+        }
       })
       .finally(() => setChecking(false));
   }, []);
@@ -60,9 +78,23 @@ export default function App() {
         <Route
           path="/"
           element={
-            user ? <Dashboard user={user} /> : <Navigate to="/login" replace />
+            user ? (
+              <AppLayout
+                user={user}
+                onLogout={() => {
+                  localStorage.removeItem("adhd_token");
+                  localStorage.removeItem("adhd_user");
+                  setUser(null);
+                }}
+              >
+                <Dashboard user={user} />
+              </AppLayout>
+            ) : (
+              <Navigate to="/login" replace />
+            )
           }
         />
+        <Route path="/agent-link" element={<AgentLinkPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

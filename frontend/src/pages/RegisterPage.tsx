@@ -25,6 +25,7 @@ export function RegisterPage({ onRegistered }: Props) {
         password
       });
       localStorage.setItem("adhd_token", res.data.token);
+      localStorage.setItem("adhd_user", JSON.stringify(res.data.user));
       onRegistered(res.data.user);
       navigate("/");
     } catch (err) {

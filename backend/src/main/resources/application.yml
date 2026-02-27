@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: adhd-api
+  profiles:
+    default: local
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/adhd}
+    username: ${DATABASE_USERNAME:adhd}
+    password: ${DATABASE_PASSWORD:adhd}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        show_sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+adhd:
+  jwt:
+    secret: ${JWT_SECRET:change-me-please-change-me-please-change-me-please-1234}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+
+server:
+  port: ${PORT:8080}
+

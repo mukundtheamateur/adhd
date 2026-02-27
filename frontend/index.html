@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>document.documentElement.classList.toggle('dark', localStorage.getItem('adhd_theme') !== 'light');</script>
     <meta charset="UTF-8" />
     <title>adhd – Focus Companion</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
   </head>
-  <body class="bg-slate-950 text-slate-50">
+  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-50">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

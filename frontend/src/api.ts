@@ -13,5 +13,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    const status = err?.response?.status;
+    if (status === 401 || status === 403) {
+      localStorage.removeItem("adhd_token");
+      localStorage.removeItem("adhd_user");
+      window.location.replace("/login");
+    }
+    return Promise.reject(err);
+  }
+);
+
 export default api;
 

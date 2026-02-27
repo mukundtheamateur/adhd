@@ -51,22 +51,22 @@ export function AgentLinkPage() {
   }, [searchParams]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 px-4">
-      <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-3">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-4">
+      <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
         <h1 className="text-xl font-semibold">Link desktop agent</h1>
         {status === "linking" && (
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             Connecting to the desktop agent on your machine...
           </p>
         )}
         {status === "success" && (
-          <p className="text-sm text-emerald-300">{message}</p>
+          <p className="text-sm text-emerald-600 dark:text-emerald-300">{message}</p>
         )}
         {status === "error" && (
-          <p className="text-sm text-red-400">{message}</p>
+          <p className="text-sm text-red-600 dark:text-red-400">{message}</p>
         )}
         {status === "idle" && (
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             Preparing to link your desktop agent...
           </p>
         )}

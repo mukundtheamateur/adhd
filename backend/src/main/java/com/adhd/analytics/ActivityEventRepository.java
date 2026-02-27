@@ -1,6 +1,8 @@
 package com.adhd.analytics;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
@@ -10,6 +12,7 @@ public interface ActivityEventRepository extends JpaRepository<ActivityEvent, UU
 
     List<ActivityEvent> findByUserIdAndOccurredAtBetweenOrderByOccurredAtAsc(UUID userId, Instant from, Instant to);
 
-    List<ActivityEvent> findTop100ByUserIdOrderByOccurredAtDesc(UUID userId);
+    @Query(value = "SELECT * FROM activity_event WHERE user_id = :userId ORDER BY occurred_at DESC LIMIT 100", nativeQuery = true)
+    List<ActivityEvent> findTop100ByUserIdOrderByOccurredAtDesc(@Param("userId") UUID userId);
 }
 

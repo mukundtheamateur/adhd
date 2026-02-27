@@ -1,0 +1,39 @@
+version: "3.9"
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: adhd
+      POSTGRES_USER: adhd
+      POSTGRES_PASSWORD: adhd
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/adhd
+      DATABASE_USERNAME: adhd
+      DATABASE_PASSWORD: adhd
+      JWT_SECRET: change-me-please-change-me-please-change-me-please-1234
+      JWT_EXPIRATION_MINUTES: 60
+      SPRING_PROFILES_ACTIVE: local
+    depends_on:
+      - db
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  db_data:
+

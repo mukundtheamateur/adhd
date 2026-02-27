@@ -2,11 +2,10 @@ package com.adhd.auth;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import io.jsonwebtoken.SignatureAlgorithm;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.security.Key;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -40,12 +39,14 @@ public class JwtService {
         Instant now = Instant.now();
         Instant expiry = now.plus(expirationMinutes, ChronoUnit.MINUTES);
 
+        byte[] keyBytes = secretKey.getBytes(StandardCharsets.UTF_8);
+
         return Jwts.builder()
-                .setSubject(subject)
-                .setIssuedAt(Date.from(now))
-                .setExpiration(Date.from(expiry))
-                .signWith(getSignInKey())
-                .compact();
+            .setSubject(subject)
+            .setIssuedAt(Date.from(now))
+            .setExpiration(Date.from(expiry))
+            .signWith(SignatureAlgorithm.HS256, keyBytes)
+            .compact();
     }
 
     public boolean isTokenValid(String token, String expectedUsername) {
@@ -62,16 +63,12 @@ public class JwtService {
     }
 
     private Claims extractAllClaims(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(getSignInKey())
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-    }
-
-    private Key getSignInKey() {
         byte[] keyBytes = secretKey.getBytes(StandardCharsets.UTF_8);
-        return Keys.hmacShaKeyFor(keyBytes);
+        return Jwts.parser()
+            .setSigningKey(keyBytes)
+            .build()
+            .parseClaimsJws(token)
+            .getBody();
     }
 }
 

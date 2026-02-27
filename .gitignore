@@ -1,0 +1,31 @@
+# Node / frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.log
+
+# Backend / Maven
+backend/target/
+backend/.mvn/
+backend/mvnw
+backend/mvnw.cmd
+
+# IDE / editor
+.idea/
+.vscode/
+*.iml
+
+# OS / misc
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+
+# Docker
+*.pid
+
+# Cursor / local tooling
+.cursor/
+
